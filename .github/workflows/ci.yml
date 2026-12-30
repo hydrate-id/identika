@@ -2,267 +2,109 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main]
   pull_request:
-    branches: [ main, develop ]
+  workflow_dispatch:
+  # The laravolt sync runs this on its branch before it merges and releases.
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch or commit to test
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
-    name: PHP 8.4 Tests
+  tests:
+    name: Tests (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
-    
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4', '8.5']
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || '' }}
 
-    - name: Setup PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: 8.4
-        extensions: mbstring, json, ctype
-        coverage: xdebug
-        tools: composer:v2
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: composer:v2
 
-    - name: Validate composer.json
-      run: composer validate --strict
+      - name: Install dev tools
+        run: composer update --no-interaction --no-progress --prefer-dist
 
-    - name: Get composer cache directory
-      id: composer-cache
-      run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+      - name: Run tests
+        run: vendor/bin/phpunit
 
-    - name: Cache dependencies
-      uses: actions/cache@v3
-      with:
-        path: ${{ steps.composer-cache.outputs.dir }}
-        key: ${{ runner.os }}-php-8.4-composer-${{ hashFiles('**/composer.lock') }}
-        restore-keys: ${{ runner.os }}-php-8.4-composer-
+      - name: Run example
+        run: php example.php
 
-    - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
-
-    - name: Verify PHP version
-      run: php --version
-
-    - name: Check for syntax errors
-      run: find src tests -name "*.php" -exec php -l {} \;
-
-    - name: Run tests
-      run: ./vendor/bin/phpunit --coverage-text --coverage-clover=coverage.xml
-
-    - name: Upload coverage to Codecov
-      uses: codecov/codecov-action@v3
-      with:
-        file: ./coverage.xml
-        flags: unittests
-        name: codecov-umbrella
-        fail_ci_if_error: false
-
-  code-quality:
-    name: Code Quality
+  quality:
+    name: Code quality
     runs-on: ubuntu-latest
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || '' }}
 
-    - name: Setup PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: 8.4
-        extensions: mbstring, json, ctype
-        tools: composer:v2
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
 
-    - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
+      - name: Install dev tools
+        run: composer update --no-interaction --no-progress --prefer-dist
 
-    - name: Run PHP CS Fixer
-      run: ./vendor/bin/php-cs-fixer fix --dry-run --diff
+      - name: Validate composer.json
+        run: composer validate --strict
 
-    - name: Validate composer.json
-      run: composer validate --strict
+      - name: Keep zero runtime dependencies
+        run: |
+          # shellcheck disable=SC2016 # the PHP code is meant to stay in single quotes
+          php -r '$c = json_decode(file_get_contents("composer.json"), true); $deps = array_keys($c["require"] ?? []);
+            if ($deps !== ["php"]) { fwrite(STDERR, "Only php may be required, found: " . implode(", ", $deps) . "\n"); exit(1); }'
 
-  performance:
-    name: Performance Test
+      - name: Lint
+        run: composer lint
+
+      - name: Code style
+        run: vendor/bin/php-cs-fixer fix --dry-run --diff
+
+      - name: Static analysis
+        run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
+
+      - name: No eval or shell calls in the library
+        run: |
+          if grep -rnE '\b(eval|exec|shell_exec|system|passthru|proc_open|popen)\s*\(' src/; then
+            echo "src/ must not run code or shell commands" >&2
+            exit 1
+          fi
+
+  data:
+    name: Region data matches laravolt
     runs-on: ubuntu-latest
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || '' }}
 
-    - name: Setup PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: 8.4
-        extensions: mbstring, json, ctype
-        tools: composer:v2
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
 
-    - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
+      - name: Clone laravolt/indonesia
+        run: git clone --quiet --filter=blob:none --no-checkout https://github.com/laravolt/indonesia.git "$RUNNER_TEMP/laravolt"
 
-    - name: Run performance test
-      run: php example.php
-
-    - name: Run memory usage test
-      run: |
-        echo "Testing memory usage..."
-        php -d memory_limit=256M example.php > /dev/null 2>&1
-        echo "Memory test completed successfully"
-
-  security:
-    name: Security Check
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Setup PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: 8.4
-        extensions: mbstring, json, ctype
-        tools: composer:v2
-
-    - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
-
-    - name: Run security audit
-      run: composer audit --format=json --no-interaction || true
-
-    - name: Check for known vulnerabilities
-      run: |
-        echo "Checking for common security issues..."
-        # Check for eval usage
-        if grep -r "eval(" src/; then
-          echo "ERROR: eval() found in source code"
-          exit 1
-        fi
-        # Check for exec usage
-        if grep -r "exec(" src/; then
-          echo "ERROR: exec() found in source code"
-          exit 1
-        fi
-        echo "Security check passed"
-
-  compatibility:
-    name: Compatibility Test
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Setup PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: 8.4
-        extensions: mbstring, json, ctype
-        tools: composer:v2
-
-    - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
-
-    - name: Test NIK functionality
-      run: |
-        php -r "
-        require_once 'vendor/autoload.php';
-        use Korfra\Identika\NIK;
-        \$nik = NIK::set('3273012501990001');
-        \$result = \$nik->parse();
-        echo 'NIK test passed\n';
-        "
-
-    - name: Test KK functionality
-      run: |
-        php -r "
-        require_once 'vendor/autoload.php';
-        use Korfra\Identika\KK;
-        \$kk = KK::set('3273012501990001');
-        \$result = \$kk->parse();
-        echo 'KK test passed\n';
-        "
-
-    - name: Test error handling
-      run: |
-        php -r "
-        require_once 'vendor/autoload.php';
-        use Korfra\Identika\NIK;
-        try {
-            NIK::set('123456789012345');
-            echo 'ERROR: Should have thrown exception\n';
-        } catch (Exception \$e) {
-            echo 'Error handling test passed\n';
-        }
-        "
-
-  documentation:
-    name: Documentation Check
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Setup PHP 8.4
-      uses: shivammathur/setup-php@v2
-      with:
-        php-version: 8.4
-        extensions: mbstring, json, ctype
-        tools: composer:v2
-
-    - name: Install dependencies
-      run: composer install --prefer-dist --no-progress
-
-    - name: Check README syntax
-      run: |
-        echo "Checking README.md..."
-        if [ -f README.md ]; then
-          echo "README.md exists and is readable"
-        else
-          echo "ERROR: README.md not found"
-          exit 1
-        fi
-
-    - name: Check example file
-      run: |
-        echo "Checking example.php..."
-        if [ -f example.php ]; then
-          php -l example.php
-          echo "example.php syntax is valid"
-        else
-          echo "ERROR: example.php not found"
-          exit 1
-        fi
-
-    - name: Validate composer.json
-      run: composer validate --strict
-
-  notify:
-    name: Notify on Success
-    needs: [test, code-quality, performance, security, compatibility, documentation]
-    runs-on: ubuntu-latest
-    if: always()
-    
-    steps:
-    - name: Notify success
-      if: needs.test.result == 'success' && needs.code-quality.result == 'success' && needs.performance.result == 'success' && needs.security.result == 'success' && needs.compatibility.result == 'success' && needs.documentation.result == 'success'
-      run: |
-        echo "🎉 All checks passed successfully!"
-        echo "✅ Tests: ${{ needs.test.result }}"
-        echo "✅ Code Quality: ${{ needs.code-quality.result }}"
-        echo "✅ Performance: ${{ needs.performance.result }}"
-        echo "✅ Security: ${{ needs.security.result }}"
-        echo "✅ Compatibility: ${{ needs.compatibility.result }}"
-        echo "✅ Documentation: ${{ needs.documentation.result }}"
-
-    - name: Notify failure
-      if: needs.test.result == 'failure' || needs.code-quality.result == 'failure' || needs.performance.result == 'failure' || needs.security.result == 'failure' || needs.compatibility.result == 'failure' || needs.documentation.result == 'failure'
-      run: |
-        echo "❌ Some checks failed!"
-        echo "Tests: ${{ needs.test.result }}"
-        echo "Code Quality: ${{ needs.code-quality.result }}"
-        echo "Performance: ${{ needs.performance.result }}"
-        echo "Security: ${{ needs.security.result }}"
-        echo "Compatibility: ${{ needs.compatibility.result }}"
-        echo "Documentation: ${{ needs.documentation.result }}"
-        exit 1
+      - name: Rebuild from the recorded tag and compare
+        run: php scripts/build-regions.php --laravolt="$RUNNER_TEMP/laravolt" --check

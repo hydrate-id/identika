@@ -1,0 +1,150 @@
+name: Sync laravolt
+
+# Every week: rebuild src/RegionData.php from the newest laravolt/indonesia release. When the data
+# changed, open a pull request, run the full CI on it, then merge it and release a patch version.
+# Any failure leaves the last release untouched and opens (or updates) an issue.
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: sync-laravolt
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build region data
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.build.outputs.changed }}
+      branch: ${{ steps.build.outputs.branch }}
+      tag: ${{ steps.build.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # GitHub turns a public repo's schedule off after 60 days without a commit; quiet laravolt
+      # months must not stop the sync.
+      - name: Keep the schedule enabled
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/sync-laravolt.yml/enable"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Clone laravolt/indonesia
+        run: git clone --quiet --filter=blob:none --no-checkout https://github.com/laravolt/indonesia.git "$RUNNER_TEMP/laravolt"
+
+      - name: Rebuild and open a pull request
+        id: build
+        run: |
+          php scripts/build-regions.php --laravolt="$RUNNER_TEMP/laravolt" --summary="$RUNNER_TEMP/summary.md"
+
+          if git diff --quiet -- src/RegionData.php; then
+            echo "Region data is already up to date."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          tag=$(php -r 'require "src/RegionData.php"; echo HydrateId\Identika\RegionData::SOURCE["tag"];')
+          branch="sync/laravolt-$tag-$GITHUB_RUN_ID"
+
+          # An earlier sync that failed its checks is superseded by this one.
+          gh pr list --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("sync/laravolt-")) | .number' |
+            while read -r number; do
+              gh pr close "$number" --delete-branch --comment "Superseded by the sync of run $GITHUB_RUN_ID."
+            done
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add src/RegionData.php
+          git commit -m "chore: sync region data from laravolt $tag"
+          git push origin "$branch"
+
+          gh pr create --base main --head "$branch" \
+            --title "chore: sync region data from laravolt $tag" \
+            --body-file "$RUNNER_TEMP/summary.md"
+
+          {
+            echo "changed=true"
+            echo "branch=$branch"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    name: CI
+    needs: build
+    if: needs.build.outputs.changed == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.build.outputs.branch }}
+
+  release:
+    name: Merge and release
+    needs: [build, test]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ needs.build.outputs.branch }}
+      LARAVOLT_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Merge the pull request
+        run: gh pr merge "$BRANCH" --squash --delete-branch
+
+      - name: Release the next patch version
+        run: |
+          git fetch --quiet --tags origin main
+          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+
+          if [ -z "$last" ]; then
+            echo "No release tag to bump; tag the first release by hand." >&2
+            exit 1
+          fi
+
+          IFS=. read -r major minor patch <<< "${last#v}"
+          next="v$major.$minor.$((patch + 1))"
+
+          gh pr view "$BRANCH" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          gh release create "$next" --target main --title "$next" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Released $next with laravolt $LARAVOLT_TAG."
+
+  report:
+    name: Report a failure
+    needs: [build, test, release]
+    if: failure()
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the issue
+        run: |
+          title="Laravolt sync failed"
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          body="The weekly laravolt sync failed: $RUN_URL
+
+          The last release is unchanged. If laravolt changed its CSV layout, scripts/build-regions.php names the file and line it could not read."
+
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
