@@ -1,7 +1,8 @@
 name: Sync laravolt
 
 # Every week: rebuild src/RegionData.php from the newest laravolt/indonesia release. When the data
-# changed, open a pull request, run the full CI on it, then merge it and release a patch version.
+# changed, add the next patch version to CHANGELOG.md, open a pull request, run the full CI on it,
+# then merge it and release that version.
 # Any failure leaves the last release untouched and opens (or updates) an issue.
 
 on:
@@ -27,6 +28,7 @@ jobs:
       changed: ${{ steps.build.outputs.changed }}
       branch: ${{ steps.build.outputs.branch }}
       tag: ${{ steps.build.outputs.tag }}
+      version: ${{ steps.build.outputs.version }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -50,7 +52,8 @@ jobs:
       - name: Rebuild and open a pull request
         id: build
         run: |
-          php scripts/build-regions.php --laravolt="$RUNNER_TEMP/laravolt" --summary="$RUNNER_TEMP/summary.md"
+          php scripts/build-regions.php --laravolt="$RUNNER_TEMP/laravolt" \
+            --summary="$RUNNER_TEMP/summary.md" --changelog="$RUNNER_TEMP/changelog.md"
 
           if git diff --quiet -- src/RegionData.php; then
             echo "Region data is already up to date."
@@ -60,6 +63,18 @@ jobs:
 
           tag=$(php -r 'require "src/RegionData.php"; echo HydrateId\Identika\RegionData::SOURCE["tag"];')
           branch="sync/laravolt-$tag-$GITHUB_RUN_ID"
+
+          # The next patch version; the changelog and the release use the same one.
+          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+
+          if [ -z "$last" ]; then
+            echo "No release tag to bump; tag the first release by hand." >&2
+            exit 1
+          fi
+
+          IFS=. read -r major minor patch <<< "${last#v}"
+          version="$major.$minor.$((patch + 1))"
+          php scripts/changelog-entry.php --version="$version" --line="$RUNNER_TEMP/changelog.md"
 
           # An earlier sync that failed its checks is superseded by this one.
           gh pr list --state open --json number,headRefName \
@@ -71,18 +86,19 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
-          git add src/RegionData.php
+          git add src/RegionData.php CHANGELOG.md
           git commit -m "chore: sync region data from laravolt $tag"
           git push origin "$branch"
 
           gh pr create --base main --head "$branch" \
-            --title "chore: sync region data from laravolt $tag" \
+            --title "chore: sync region data from laravolt $tag (v$version)" \
             --body-file "$RUNNER_TEMP/summary.md"
 
           {
             echo "changed=true"
             echo "branch=$branch"
             echo "tag=$tag"
+            echo "version=v$version"
           } >> "$GITHUB_OUTPUT"
 
   test:
@@ -101,6 +117,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BRANCH: ${{ needs.build.outputs.branch }}
       LARAVOLT_TAG: ${{ needs.build.outputs.tag }}
+      VERSION: ${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -109,22 +126,11 @@ jobs:
       - name: Merge the pull request
         run: gh pr merge "$BRANCH" --squash --delete-branch
 
-      - name: Release the next patch version
+      - name: Release the version in the changelog
         run: |
-          git fetch --quiet --tags origin main
-          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
-
-          if [ -z "$last" ]; then
-            echo "No release tag to bump; tag the first release by hand." >&2
-            exit 1
-          fi
-
-          IFS=. read -r major minor patch <<< "${last#v}"
-          next="v$major.$minor.$((patch + 1))"
-
           gh pr view "$BRANCH" --json body --jq .body > "$RUNNER_TEMP/notes.md"
-          gh release create "$next" --target main --title "$next" --notes-file "$RUNNER_TEMP/notes.md"
-          echo "Released $next with laravolt $LARAVOLT_TAG."
+          gh release create "$VERSION" --target main --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Released $VERSION with laravolt $LARAVOLT_TAG."
 
   report:
     name: Report a failure

@@ -218,11 +218,12 @@ The [Sync laravolt](.github/workflows/sync-laravolt.yml) workflow runs every Mon
 
 1. Clones laravolt and rebuilds `src/RegionData.php` from its newest tag.
 2. Stops when nothing changed.
-3. Otherwise opens a pull request listing new, retired and renamed regions.
+3. Otherwise adds the next patch version to [CHANGELOG.md](CHANGELOG.md) (the laravolt release and
+   how many regions are new, retired and renamed) and opens a pull request listing each of them.
 4. Runs the full [CI](.github/workflows/ci.yml) on it: tests on PHP 8.2–8.5, code style, PHPStan at
    max level, and a rebuild that must match the committed file byte for byte.
-5. When everything is green, merges it and releases the next patch version (`v3.0.1`, `v3.0.2`,
-   ...), which Packagist picks up.
+5. When everything is green, merges it and releases that version (`v3.0.1`, `v3.0.2`, ...), which
+   Packagist picks up.
 
 `composer update hydrate-id/identika` brings the new data; `^3.0` accepts every such release.
 

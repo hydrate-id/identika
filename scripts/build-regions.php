@@ -5,7 +5,8 @@ declare(strict_types = 1);
 /*
  * Builds src/RegionData.php from a git clone of laravolt/indonesia.
  *
- *   php scripts/build-regions.php --laravolt=/path/to/indonesia [--tag=v0.46] [--check] [--summary=file.md]
+ *   php scripts/build-regions.php --laravolt=/path/to/indonesia [--tag=v0.46] [--check]
+ *       [--summary=file.md] [--changelog=file.md]
  *
  * The current regions come from the newest tag (or --tag). Every code that any Kemendagri-coded
  * tag ever had (district codes of six digits, v0.30 onwards) is kept as a retired code, because a
@@ -14,6 +15,9 @@ declare(strict_types = 1);
  *
  * --check rebuilds from the tag recorded in src/RegionData.php and fails when the result differs
  * from the committed file. The script never edits the file in that mode.
+ *
+ * --summary writes the pull request text (every new, retired and renamed region); --changelog
+ * writes the one CHANGELOG line of the release.
  */
 
 const REPOSITORY = 'https://github.com/laravolt/indonesia';
@@ -26,7 +30,7 @@ const FILES = [
 ];
 const LENGTHS = ['provinces' => 2, 'cities' => 4, 'districts' => 6];
 
-$options = getopt('', ['laravolt:', 'tag:', 'check', 'summary:']);
+$options = getopt('', ['laravolt:', 'tag:', 'check', 'summary:', 'changelog:']);
 $laravolt = $options['laravolt'] ?? null;
 
 if (! is_string($laravolt) || ! is_dir($laravolt . '/.git')) {
@@ -133,6 +137,10 @@ fwrite(STDOUT, $summary);
 
 if (isset($options['summary'])) {
     file_put_contents($options['summary'], $summary);
+}
+
+if (isset($options['changelog'])) {
+    file_put_contents($options['changelog'], changelog($previous, $data) . "\n");
 }
 
 /**
@@ -445,6 +453,39 @@ function summary(?array $previous, array $data): string
     }
 
     return $out;
+}
+
+/**
+ * One CHANGELOG line: the laravolt release and how many regions it added, retired and renamed.
+ *
+ * @param array<string, mixed>|null $previous
+ * @param array<string, mixed> $data
+ */
+function changelog(?array $previous, array $data): string
+{
+    $added = $retired = $renamed = 0;
+
+    foreach (['provinces', 'cities', 'districts'] as $level) {
+        $before = $previous[$level] ?? [];
+        $added += count(array_diff_key($data[$level], $before));
+        $retired += count(array_diff_key($before, $data[$level]));
+
+        foreach (array_intersect_key($data[$level], $before) as $code => $name) {
+            $renamed += $before[$code] !== $name ? 1 : 0;
+        }
+    }
+
+    $postal = $data['postal_codes'] !== ($previous['postal_codes'] ?? []) ? ', postal codes updated' : '';
+
+    return sprintf(
+        '- Region data from [laravolt/indonesia %1$s](%2$s/releases/tag/%1$s): %3$d new, %4$d retired (still valid), %5$d renamed%6$s.',
+        $data['source']['tag'],
+        REPOSITORY,
+        $added,
+        $retired,
+        $renamed,
+        $postal,
+    );
 }
 
 /**
