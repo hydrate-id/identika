@@ -6,6 +6,7 @@ $finder = PhpCsFixer\Finder::create()
     ->in([
         __DIR__ . '/src',
         __DIR__ . '/tests',
+        __DIR__ . '/scripts',
     ])
     ->exclude([
         'vendor',
@@ -13,6 +14,7 @@ $finder = PhpCsFixer\Finder::create()
         '.github',
     ])
     ->name('*.php')
+    ->notName('RegionData.php')
     ->notName('*.blade.php')
     ->ignoreDotFiles(true)
     ->ignoreVCS(true);
@@ -142,6 +144,7 @@ return (new PhpCsFixer\Config())
         'ordered_class_elements' => [
             'order' => [
                 'use_trait',
+                'case',
                 'constant_public',
                 'constant_protected',
                 'constant_private',

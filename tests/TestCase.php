@@ -2,11 +2,12 @@
 
 declare(strict_types = 1);
 
-namespace Korfra\Identika\Tests;
+namespace HydrateId\Identika\Tests;
 
-/**
- * @small
- */
-class TestCase extends \PHPUnit\Framework\TestCase
+abstract class TestCase extends \PHPUnit\Framework\TestCase
 {
+    protected static function today(): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable('2026-12-30');
+    }
 }

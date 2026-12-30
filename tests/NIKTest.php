@@ -2,287 +2,231 @@
 
 declare(strict_types = 1);
 
-namespace Korfra\Identika\Tests;
+namespace HydrateId\Identika\Tests;
 
-use Korfra\Identika\NIK;
+use HydrateId\Identika\Base;
+use HydrateId\Identika\Error;
+use HydrateId\Identika\NIK;
+use HydrateId\Identika\Region;
+use HydrateId\Identika\Regions;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * @small
  */
 #[CoversClass(NIK::class)]
-class NIKTest extends TestCase
+#[CoversClass(Base::class)]
+#[CoversClass(Error::class)]
+#[CoversClass(Region::class)]
+#[CoversClass(Regions::class)]
+final class NIKTest extends TestCase
 {
-    private const VALID_NIK = '3273012501990001';
-
-    private const INVALID_NIK = '1234567890123456';
-
-    public function testSetMethodWithString(): void
+    public function testItParsesAValidMaleNik(): void
     {
-        $nik = NIK::set(self::VALID_NIK);
-
-        $this->assertInstanceOf(NIK::class, $nik);
-        $this->assertSame(self::VALID_NIK, $nik->number);
-    }
-
-    public function testSetMethodWithInteger(): void
-    {
-        $nik = NIK::set(3273012501990001);
-
-        $this->assertInstanceOf(NIK::class, $nik);
-        $this->assertSame('3273012501990001', $nik->number);
-    }
-
-    public function testValidateWithValidNik(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
+        $nik = NIK::set('3273012501990001', self::today());
 
         $this->assertTrue($nik->validate());
-    }
-
-    public function testValidateWithInvalidNik(): void
-    {
-        $nik = NIK::set(self::INVALID_NIK);
-
-        $this->assertFalse($nik->validate());
-    }
-
-    public function testParseWithValidNik(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $result = $nik->parse();
-
-        $this->assertIsObject($result);
-        $this->assertTrue($result->valid);
-        $this->assertSame(self::VALID_NIK, $result->number);
-        $this->assertIsString($result->uniqueCode);
-        $this->assertIsString($result->gender);
-        $this->assertIsObject($result->born);
-        $this->assertIsObject($result->age);
-        $this->assertIsObject($result->nextBirthday);
-        $this->assertIsObject($result->address);
-        $this->assertIsString($result->postalCode);
-    }
-
-    public function testParseWithInvalidNik(): void
-    {
-        $nik = NIK::set(self::INVALID_NIK);
-        $result = $nik->parse();
-
-        $this->assertIsObject($result);
-        $this->assertFalse($result->valid);
-        $this->assertFalse(property_exists($result, 'number'));
-    }
-
-    public function testGetGenderForMale(): void
-    {
-        // NIK with date 25 (male)
-        $nik = NIK::set('3273012501990001');
-
+        $this->assertSame([], $nik->getValidationErrors());
         $this->assertSame('LAKI-LAKI', $nik->getGender());
-    }
-
-    public function testGetGenderForFemale(): void
-    {
-        // NIK with date 65 (female: 65-40=25)
-        $nik = NIK::set('3273016501990001');
-
-        $this->assertSame('PEREMPUAN', $nik->getGender());
-    }
-
-    public function testGetUniqueCode(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-
-        // Using reflection to test private method
-        $reflection = new \ReflectionClass($nik);
-        $method = $reflection->getMethod('getUniqueCode');
-        $method->setAccessible(true);
-
-        $uniqueCode = $method->invoke($nik);
-
-        $this->assertSame('0001', $uniqueCode);
-    }
-
-    public function testGetBornDate(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $bornDate = $nik->getBornDate();
-
-        $this->assertIsObject($bornDate);
-        $this->assertTrue(property_exists($bornDate, 'date'));
-        $this->assertTrue(property_exists($bornDate, 'month'));
-        $this->assertTrue(property_exists($bornDate, 'year'));
-        $this->assertTrue(property_exists($bornDate, 'full'));
-
-        // Check specific values for the test NIK
-        $this->assertSame('25', $bornDate->date);
-        $this->assertSame('01', $bornDate->month);
-        $this->assertSame('1999', $bornDate->year);
-        $this->assertSame('25-01-1999', $bornDate->full);
-    }
-
-    public function testGetAge(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $age = $nik->getAge();
-
-        $this->assertIsObject($age);
-        $this->assertTrue(property_exists($age, 'year'));
-        $this->assertTrue(property_exists($age, 'month'));
-        $this->assertTrue(property_exists($age, 'day'));
-
-        // Age should be reasonable (born in 1999, so should be around 25 years in 2024)
-        $this->assertGreaterThan(20, $age->year);
-        $this->assertLessThan(30, $age->year);
-    }
-
-    public function testGetNextBirthday(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $nextBirthday = $nik->getNextBirthday();
-
-        $this->assertIsObject($nextBirthday);
-        $this->assertTrue(property_exists($nextBirthday, 'month'));
-        $this->assertTrue(property_exists($nextBirthday, 'day'));
-
-        // Values should be non-negative
-        $this->assertGreaterThanOrEqual(0, $nextBirthday->month);
-        $this->assertGreaterThanOrEqual(0, $nextBirthday->day);
-    }
-
-    public function testGetProvince(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $province = $nik->getProvince();
-
-        $this->assertIsString($province);
-        $this->assertNotEmpty($province);
-    }
-
-    public function testGetCity(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $city = $nik->getCity();
-
-        $this->assertIsString($city);
-        $this->assertNotEmpty($city);
-    }
-
-    public function testGetSubDistrict(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $subDistrict = $nik->getSubDistrict();
-
-        $this->assertIsString($subDistrict);
-        $this->assertNotEmpty($subDistrict);
-    }
-
-    public function testGetPostalCode(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $postalCode = $nik->getPostalCode();
-
-        $this->assertIsString($postalCode);
-        $this->assertNotEmpty($postalCode);
-    }
-
-    public function testConstructorWithCustomWilayahPath(): void
-    {
-        $customPath = __DIR__ . '/../src/assets/wilayah.json';
-        $nik = new NIK(self::VALID_NIK, $customPath);
-
-        $this->assertInstanceOf(NIK::class, $nik);
-        $this->assertSame(self::VALID_NIK, $nik->number);
-    }
-
-    public function testReadonlyProperties(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-
-        // Test that properties are readonly (should not be able to modify them)
-        $this->expectException(\Error::class);
-        $nik->number = '1234567890123456';
-    }
-
-    public function testTypeSafety(): void
-    {
-        // Test that the class properly handles type safety
-        $nik = NIK::set(self::VALID_NIK);
-
-        $this->assertIsString($nik->number);
-        $this->assertIsArray($nik->location);
-    }
-
-    public function testGetValidationErrors(): void
-    {
-        $nik = NIK::set(self::INVALID_NIK);
-        $errors = $nik->getValidationErrors();
-
-        $this->assertIsArray($errors);
-        $this->assertNotEmpty($errors);
-    }
-
-    public function testToArray(): void
-    {
-        $nik = NIK::set(self::VALID_NIK);
-        $array = $nik->toArray();
-
-        $this->assertIsArray($array);
-        $this->assertTrue($array['valid']);
-        $this->assertSame(self::VALID_NIK, $array['number']);
-        $this->assertIsString($array['uniqueCode']);
-        $this->assertIsString($array['gender']);
-        $this->assertIsArray($array['born']);
-        $this->assertIsArray($array['age']);
-        $this->assertIsArray($array['nextBirthday']);
-        $this->assertIsArray($array['address']);
-        $this->assertIsString($array['postalCode']);
-    }
-
-    public function testGenerate(): void
-    {
-        $nikString = NIK::generate();
-
-        $this->assertSame(16, strlen($nikString));
-        $this->assertTrue(ctype_digit($nikString));
-
-        $nik = NIK::set($nikString);
-        $this->assertTrue($nik->validate());
-    }
-
-    public function testGenerateWithParams(): void
-    {
-        $birthDate = '170845';
-        $province = '32'; // Jawa Barat
-        $nikString = NIK::generate($province, null, null, 'PEREMPUAN', $birthDate);
-
-        $this->assertSame(16, strlen($nikString));
-        $nik = NIK::set($nikString);
-        $this->assertTrue($nik->validate());
-        $this->assertSame('PEREMPUAN', $nik->getGender());
-        $this->assertSame('17', $nik->getBornDate()->date);
-        $this->assertSame('08', $nik->getBornDate()->month);
-        $this->assertSame('1945', $nik->getBornDate()->year);
+        $this->assertSame('1999-01-25', $nik->getBirthDate()?->format('Y-m-d'));
+        $this->assertSame('25-01-1999', $nik->getBornDate()?->full);
         $this->assertSame('JAWA BARAT', $nik->getProvince());
+        $this->assertSame('KOTA BANDUNG', $nik->getCity());
+        $this->assertSame('SUKASARI', $nik->getSubDistrict());
+        $this->assertSame('0001', $nik->getUniqueCode());
+        $this->assertContains($nik->getPostalCode(), $nik->getPostalCodes());
     }
 
-    public function testInvalidNikWithShortLength(): void
+    public function testItReadsAWomansDayAsFortyMore(): void
+    {
+        $nik = NIK::set('3273016501990001', self::today());
+
+        $this->assertTrue($nik->validate());
+        $this->assertSame('PEREMPUAN', $nik->getGender());
+        $this->assertSame('1999-01-25', $nik->getBirthDate()?->format('Y-m-d'));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function impossibleDates(): iterable
+    {
+        yield 'day 32' => ['1672023202000001'];
+        yield 'day 00' => ['3273010001990001'];
+        yield 'woman day 72' => ['3273017201990001'];
+        yield 'month 13' => ['3273012513990001'];
+        yield 'month 00' => ['3273012500990001'];
+        yield '30 February' => ['3273013002990001'];
+        yield '29 February 2001' => ['3273012902010001'];
+        yield '31 April' => ['3273013104990001'];
+    }
+
+    #[DataProvider('impossibleDates')]
+    public function testItRejectsADateThatDoesNotExist(string $number): void
+    {
+        $this->assertSame([Error::BirthDate], NIK::errors($number, self::today()));
+    }
+
+    public function testItAcceptsTwentyNinthFebruaryOfALeapYear(): void
+    {
+        $this->assertSame('2000-02-29', NIK::set('3273012902000001', self::today())->getBirthDate()?->format('Y-m-d'));
+    }
+
+    public function testItPicksTheCenturyThatIsNotInTheFuture(): void
+    {
+        $this->assertSame('2026-06-15', NIK::set('3273011506260001', self::today())->getBirthDate()?->format('Y-m-d'));
+        $this->assertSame('1926-12-31', NIK::set('3273013112260001', self::today())->getBirthDate()?->format('Y-m-d'));
+        $this->assertSame('1927-06-15', NIK::set('3273011506270001', self::today())->getBirthDate()?->format('Y-m-d'));
+        $this->assertSame('2026-12-30', NIK::set('3273013012260001', self::today())->getBirthDate()?->format('Y-m-d'));
+    }
+
+    public function testItRejectsSerialZero(): void
+    {
+        $this->assertSame([Error::Serial], NIK::errors('3273012501990000', self::today()));
+    }
+
+    public function testItNamesTheRegionLevelThatIsUnknown(): void
+    {
+        $this->assertSame([Error::Province], NIK::errors('9973012501990001', self::today()));
+        $this->assertSame([Error::City], NIK::errors('3299012501990001', self::today()));
+        $this->assertSame([Error::District], NIK::errors('3273992501990001', self::today()));
+    }
+
+    public function testItReportsEveryProblemOfAWellFormedNumber(): void
+    {
+        $this->assertSame([Error::District, Error::BirthDate, Error::Serial], NIK::errors('3273993202990000', self::today()));
+    }
+
+    public function testItReportsAMalformedNumberWithoutThrowing(): void
+    {
+        $this->assertSame([Error::Length], NIK::errors('327301250199', self::today()));
+        $this->assertSame([Error::NotNumeric], NIK::errors('32730125019900AB', self::today()));
+        $this->assertSame([Error::NotNumeric], NIK::errors('', self::today()));
+        $this->assertFalse(NIK::isValid('123', self::today()));
+        $this->assertSame([Error::Length], NIK::errors('123'));
+    }
+
+    public function testSetThrowsOnAMalformedNumber(): void
     {
         $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('NIK must be exactly 16 digits');
+
         NIK::set('123456789012345');
     }
 
-    public function testInvalidNikWithLongLength(): void
+    public function testSetAcceptsAnIntegerAndTrimsSpaces(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
-        NIK::set('12345678901234567');
+        $this->assertSame('3273012501990001', NIK::set(3273012501990001)->number);
+        $this->assertSame('3273012501990001', NIK::set(' 3273012501990001 ')->number);
     }
 
-    public function testInvalidNikWithNonNumeric(): void
+    public function testANikFromBeforeARegionMovedStaysValid(): void
+    {
+        // Merauke was city 9101 in Papua until it moved to Papua Selatan as 9301 (2022).
+        $nik = NIK::set('9101011501900001', self::today());
+
+        $this->assertTrue($nik->validate());
+        $this->assertSame('KABUPATEN MERAUKE', $nik->getCity());
+
+        $region = $nik->getRegion();
+        $this->assertNotNull($region);
+        $this->assertFalse($region->province->retired);
+        $this->assertTrue($region->city->retired);
+        $this->assertSame('9301', $region->city->replacedBy);
+        $this->assertSame('KABUPATEN MERAUKE', $region->city->successor()?->name);
+        $this->assertSame('930101', $region->district->replacedBy);
+        $this->assertSame([], $nik->getPostalCodes());
+    }
+
+    public function testItGivesTheAgeAndTheTimeToTheNextBirthday(): void
+    {
+        $nik = NIK::set('3273012501990001', self::today());
+
+        $this->assertSame(['year' => 27, 'month' => 11, 'day' => 5], (array) $nik->getAge());
+        $this->assertSame(['month' => 0, 'day' => 26], (array) $nik->getNextBirthday());
+    }
+
+    public function testALeapDayBirthdayFallsOnTheTwentyEighthInOtherYears(): void
+    {
+        $this->assertSame(['month' => 1, 'day' => 29], (array) NIK::set('3273012902000001', self::today())->getNextBirthday());
+    }
+
+    public function testABirthdayTodayIsAYearAway(): void
+    {
+        $this->assertSame(['month' => 12, 'day' => 0], (array) NIK::set('3273013012990001', self::today())->getNextBirthday());
+    }
+
+    public function testAnInvalidDateHasNoBirthFacts(): void
+    {
+        $nik = NIK::set('1672023202000001', self::today());
+
+        $this->assertNull($nik->getBirthDate());
+        $this->assertNull($nik->getBornDate());
+        $this->assertNull($nik->getAge());
+        $this->assertNull($nik->getNextBirthday());
+        $this->assertSame(['valid' => false], (array) $nik->parse());
+        $this->assertSame(['valid' => false], $nik->toArray());
+    }
+
+    public function testParseAndToArray(): void
+    {
+        $nik = NIK::set('3273016501990001', self::today());
+        $array = $nik->toArray();
+
+        $this->assertTrue($array['valid']);
+        $this->assertSame('PEREMPUAN', $array['gender']);
+        $this->assertSame(['date' => '25', 'month' => '01', 'year' => '1999', 'full' => '25-01-1999'], $array['born']);
+        $this->assertSame(['year' => 27, 'month' => 11, 'day' => 5], $array['age']);
+        $this->assertSame(['province' => 'JAWA BARAT', 'city' => 'KOTA BANDUNG', 'subDistrict' => 'SUKASARI'], $array['address']);
+        $this->assertSame([
+            'province' => ['code' => '32', 'name' => 'JAWA BARAT', 'retired' => false, 'replacedBy' => null, 'retiredAfter' => null],
+            'city' => ['code' => '3273', 'name' => 'KOTA BANDUNG', 'retired' => false, 'replacedBy' => null, 'retiredAfter' => null],
+            'district' => ['code' => '327301', 'name' => 'SUKASARI', 'retired' => false, 'replacedBy' => null, 'retiredAfter' => null],
+        ], $array['region']);
+        $this->assertSame($array, json_decode((string) json_encode($nik->parse()), true));
+        $this->assertSame('3273-0165-0199-0001', $nik->getFormattedNumber());
+    }
+
+    public function testGenerateMakesValidNumbers(): void
+    {
+        for ($i = 0; 200 > $i; $i++) {
+            $number = NIK::generate();
+
+            $this->assertTrue(NIK::isValid($number), "$number: " . implode(', ', array_map(static fn (Error $e): string => $e->value, NIK::errors($number))));
+        }
+    }
+
+    public function testGenerateHonoursItsArguments(): void
+    {
+        $number = NIK::generate(province: '32', gender: 'PEREMPUAN', birthDate: '250199');
+        $nik = NIK::set($number);
+
+        $this->assertStringStartsWith('32', $number);
+        $this->assertSame('65', substr($number, 6, 2));
+        $this->assertSame('PEREMPUAN', $nik->getGender());
+        $this->assertSame('1999-01-25', $nik->getBirthDate()?->format('Y-m-d'));
+        $this->assertStringStartsWith('327301', NIK::generate(subDistrict: '327301'));
+    }
+
+    public function testGenerateRejectsAnUnknownPrefixOrABadDate(): void
     {
         $this->expectException(\InvalidArgumentException::class);
-        NIK::set('123456789012345a');
+
+        NIK::generate(province: '99');
+    }
+
+    public function testGenerateRejectsABadBirthDate(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        NIK::generate(birthDate: '25-01-99');
+    }
+
+    public function testEveryErrorHasAMessage(): void
+    {
+        foreach (Error::cases() as $error) {
+            $this->assertNotSame('', $error->message());
+        }
     }
 }

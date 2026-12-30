@@ -1,55 +1,72 @@
 {
-	"name": "korfra/identika",
-	"description": "PHP package for validating, parsing, and generating Indonesian identity numbers efficiently",
-	"license": "MIT",
-	"keywords": [
-		"NIK",
-		"KK"
-	],
-	"authors": [
-		{
-			"name": "Nur Wachid",
-			"email": "wachid@outlook.com",
-			"homepage": "https://wach.id",
-			"role": "Developer"
-		},
-		{
-			"name": "Suluh Sulistiawan",
-			"email": "suluhs@aol.com",
-			"homepage": "https://suluh.my.id",
-			"role": "Developer"
-		}
-	],
-	"scripts": {
-		"test": "./vendor/bin/phpunit tests",
-		"lint": "find src tests -name '*.php' -exec php -l {} \\;",
-		"fix": "./vendor/bin/php-cs-fixer fix",
-		"check-style": "./vendor/bin/php-cs-fixer fix --dry-run --diff",
-		"ci": [
-			"composer validate --strict",
-			"@lint",
-			"@check-style",
-			"@test",
-			"php example.php",
-			"composer audit"
-		]
-	},
-	"require": {
-		"php": "^8.4"
-	},
-	"require-dev": {
-		"phpunit/phpunit": "^12.0",
-		"friendsofphp/php-cs-fixer": "^3.38"
-	},
-	"autoload": {
-		"psr-4": {
-			"Korfra\\Identika\\": "src/"
-		}
-	},
-	"autoload-dev": {
-		"psr-4": {
-			"Korfra\\Identika\\Tests\\": "tests/"
-		}
-	},
-	"minimum-stability": "stable"
+    "name": "hydrate-id/identika",
+    "description": "Validate and parse Indonesian NIK and KK numbers, with region data from laravolt/indonesia that keeps codes from before a region split.",
+    "license": "MIT",
+    "type": "library",
+    "keywords": [
+        "nik",
+        "kk",
+        "ktp",
+        "kartu keluarga",
+        "indonesia",
+        "validation",
+        "kemendagri",
+        "wilayah"
+    ],
+    "authors": [
+        {
+            "name": "Nur Wachid",
+            "email": "wachid@outlook.com",
+            "homepage": "https://wach.id",
+            "role": "Developer"
+        },
+        {
+            "name": "Suluh Sulistiawan",
+            "email": "suluhs@aol.com",
+            "homepage": "https://suluh.my.id",
+            "role": "Developer"
+        }
+    ],
+    "homepage": "https://github.com/hydrate-id/identika",
+    "support": {
+        "issues": "https://github.com/hydrate-id/identika/issues",
+        "source": "https://github.com/hydrate-id/identika"
+    },
+    "require": {
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.64",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5 || ^12.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "HydrateId\\Identika\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "HydrateId\\Identika\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "scripts": {
+        "test": "phpunit",
+        "lint": "find src tests scripts -name '*.php' -exec php -l {} \\;",
+        "fix": "php-cs-fixer fix",
+        "check-style": "php-cs-fixer fix --dry-run --diff",
+        "analyse": "phpstan analyse --memory-limit=1G",
+        "ci": [
+            "@composer validate --strict",
+            "@lint",
+            "@check-style",
+            "@analyse",
+            "@test",
+            "php example.php"
+        ]
+    },
+    "minimum-stability": "stable"
 }
